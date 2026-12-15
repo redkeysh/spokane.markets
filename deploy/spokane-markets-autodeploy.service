@@ -1,0 +1,12 @@
+[Unit]
+Description=Spokane Markets pull-based deploy
+Wants=network-online.target
+After=network-online.target docker.service
+Requisite=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/spokane-markets-autodeploy
+StateDirectory=spokane-markets-autodeploy
+Environment=HOME=/root
+TimeoutStartSec=15min

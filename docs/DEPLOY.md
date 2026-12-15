@@ -25,7 +25,7 @@ If you run a command in the wrong place, deployment will fail.
 
 - App image: `ghcr.io/spknmh/spokane.markets:latest`
 - Init image: `ghcr.io/spknmh/spokane.markets:init`
-- CI flow: push to `main` -> lint/test -> build/push images -> SSH into server -> compose pull/up
+- CI flow: push to `main` -> lint/test -> build/push images labeled with the commit -> the server's `spokane-markets-autodeploy.timer` pulls and deploys them (section 4). CI never connects to the server.
 - Runtime: `init` runs migrations and upload-dir prep, then exits; `web` starts after init succeeds
 - **Caddy** is operated **outside this repo** at `/opt/caddy` on the server. It is a host-owned, host-versioned Compose project shared by every site on the box (markets, beer, umami, etc.). Markets CI deliberately does NOT touch Caddy. The markets `web` service joins the external `webapp` network with the alias `spokane-markets-web`; Caddy's standalone Caddyfile reverse-proxies to that alias.
 - This repo's contract with Caddy is limited to: (a) attaching `web` to `webapp`, (b) declaring a unique alias on `webapp`, (c) communicating that alias to the Caddy operator. See `docker-compose.yml` for the alias declaration.
@@ -79,71 +79,64 @@ git clone https://github.com/spknmh/spokane.markets.git /opt/spokane.markets
 cd /opt/spokane.markets
 ```
 
-## 3) SSH keys for GitHub Actions deploy
+## 3) GHCR login on the server
 
-### 3.1 Generate CI deploy key
+The images on GHCR are private, so the server pulls them with a stored login.
 
-**Run on [LOCAL]:**
+**Run on [SERVER-ROOT]** with a PAT that has `read:packages` (see 7.1):
 
 ```bash
-ssh-keygen -t ed25519 -a 64 -f ~/.ssh/spokane_actions -C "github-actions@spokane.markets"
+docker login ghcr.io -u <github-user>
 ```
 
-This creates:
+The credential is stored in `/root/.docker/config.json` and is used by the auto-deploy timer. If the PAT expires, pulls fail and `journalctl -u spokane-markets-autodeploy` shows `denied`.
 
-- private key: `~/.ssh/spokane_actions` -> goes to `SERVER_SSH_KEY` secret
-- public key: `~/.ssh/spokane_actions.pub` -> installed into `/home/deploy/.ssh/authorized_keys`
+## 4) Auto-deploy timer
 
-### 3.2 Install public key on server (passwordless deploy user safe flow)
+The server deploys itself. Every 5 minutes `spokane-markets-autodeploy.timer` runs [`deploy/spokane-markets-autodeploy`](../deploy/spokane-markets-autodeploy), which:
 
-Because `deploy` has disabled password, do not rely on `ssh-copy-id deploy@...` unless `deploy` already has key access.
+1. pulls `:latest` (web) and `:init` (migrations, cron);
+2. waits until both images carry the same `org.opencontainers.image.revision` label, because CI pushes the web image minutes before the init image;
+3. runs the migrations with `compose run --rm init` while the old `web` keeps serving;
+4. swaps `web` and `cron` with `compose up -d --no-deps web cron` and waits up to 3 minutes for `web` to be healthy;
+5. if `web` does not become healthy, puts the previous images back and marks the build failed, so it is not retried until a newer build is pushed;
+6. keeps the last healthy images tagged `:rollback` and `:init-rollback`.
+
+A build whose migrations fail is never swapped in: the old `web` keeps serving.
+
+### 4.1 Install or update
+
+**Run on [LOCAL]** from the repo root:
+
+```bash
+scp deploy/spokane-markets-autodeploy root@<server>:/usr/local/sbin/
+scp deploy/spokane-markets-autodeploy.service deploy/spokane-markets-autodeploy.timer root@<server>:/etc/systemd/system/
+```
 
 **Run on [SERVER-ROOT]:**
 
 ```bash
-sudo tee -a /home/deploy/.ssh/authorized_keys >/dev/null
+chmod 755 /usr/local/sbin/spokane-markets-autodeploy
+systemctl daemon-reload
+systemctl enable --now spokane-markets-autodeploy.timer
 ```
 
-Paste the full contents of `~/.ssh/spokane_actions.pub`, press Enter, then Ctrl+D.  
-Then run:
+### 4.2 Operate
+
+**Run on [SERVER-ROOT]:**
 
 ```bash
-sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
-sudo chmod 600 /home/deploy/.ssh/authorized_keys
+journalctl -u spokane-markets-autodeploy -n 50            # what it did
+systemctl list-timers spokane-markets-autodeploy.timer    # when it runs next
+spokane-markets-autodeploy                                # check and deploy now
+spokane-markets-autodeploy --force                        # retry a failed or rolled-back build, or an unhealthy web
+spokane-markets-autodeploy --rollback                     # go back to the images live before the last deploy
+systemctl disable --now spokane-markets-autodeploy.timer  # pause auto-deploys
 ```
 
-### 3.3 Verify deploy user key login
+A failed deploy leaves the unit failed (`systemctl --failed`) until a newer build deploys. After `--rollback`, the timer skips the build that was rolled back from until a newer one is pushed.
 
-**Run on [LOCAL]:**
-
-```bash
-ssh -i ~/.ssh/spokane_actions deploy@spokane.markets "echo ok"
-```
-
-If this fails, do not continue to GitHub secrets yet.
-
-## 4) Host key pinning (SERVER_HOST_KEY)
-
-This verifies the server identity during CI SSH.
-
-### 4.1 Collect host key
-
-**Run on [LOCAL]** from a trusted network:
-
-```bash
-ssh-keyscan -H spokane.markets
-```
-
-Copy the **single `ssh-ed25519` line** (not the `# ...` comment lines).
-
-### 4.2 What secret values should be
-
-If your workflow target is `spokane.markets`, then:
-
-- `SERVER_HOST=spokane.markets`
-- `SERVER_HOST_KEY=<ssh-keyscan -H spokane.markets ed25519 line>`
-
-They must refer to the same host.
+Do not deploy with a plain `docker compose ... up -d`: it recreates `web` before the migrations run, so a failed migration takes the site down. After every run the script points the local `:latest`/`:init` tags at the running images, so a plain `up -d` only restarts the current build.
 
 ## 5) Server runtime `.env.local`
 
@@ -219,7 +212,7 @@ If SSH uses non-22, allow that port instead.
 
 **Run on [GITHUB-UI]:**
 
-Create a PAT (fine-grained or classic) with package read access.
+Create a PAT (fine-grained or classic) with package read access for the server's `docker login` (section 3).
 
 - required: `read:packages`
 - for private repos: also repo read access
@@ -230,16 +223,10 @@ Create a PAT (fine-grained or classic) with package read access.
 
 | Secret | Value |
 |---|---|
-| `SERVER_HOST` | `spokane.markets` |
-| `SERVER_USER` | `deploy` |
-| `SERVER_PORT` | `22` (optional; default is 22) |
-| `SERVER_DEPLOY_PATH` | `/opt/spokane.markets` (optional; this is default) |
-| `SERVER_SSH_KEY` | contents of `~/.ssh/spokane_actions` (private key) |
-| `SERVER_HOST_KEY` | pinned `ssh-ed25519` host key line from `ssh-keyscan -H spokane.markets` |
-| `GHCR_USERNAME` | GitHub account/org that can read package |
-| `GHCR_TOKEN` | PAT from step 7.1 |
 | `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` | same value as server `.env.local` |
 | `NEXT_PUBLIC_APP_URL` | `https://spokane.markets` |
+
+CI pushes images with the built-in `GITHUB_TOKEN` and needs no server or GHCR secrets.
 
 Optional build-time secrets:
 
@@ -250,7 +237,7 @@ Optional build-time secrets:
 
 ## 8) First deployment
 
-### Option A (recommended): GitHub Actions
+### Option A (recommended): push to `main`
 
 **Run on [LOCAL]:**
 
@@ -258,28 +245,14 @@ Optional build-time secrets:
 git push origin main
 ```
 
-Workflow does:
+CI runs lint and tests, then builds and pushes `:latest` and `:init` (plus `:<sha>` and `:init-<sha>`), labeled with the commit. The auto-deploy timer (section 4) deploys them within about 5 minutes of the init image being pushed.
 
-1. lint/test
-2. build and push `latest` and `init` images
-3. SSH to server and run:
+### Option B: deploy now from the server
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
-docker compose -f caddy/docker-compose.yml -f caddy/docker-compose.prod.yml up -d --remove-orphans
-docker image prune -f
-```
-
-### Option B: manual server deploy
-
-**Run on [SERVER-DEPLOY]:**
+**Run on [SERVER-ROOT]:**
 
 ```bash
-cd /opt/spokane.markets
-docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
-docker compose -f caddy/docker-compose.yml -f caddy/docker-compose.prod.yml up -d --remove-orphans
+spokane-markets-autodeploy
 ```
 
 ## 9) Post-deploy checks
@@ -289,7 +262,7 @@ docker compose -f caddy/docker-compose.yml -f caddy/docker-compose.prod.yml up -
 ```bash
 cd /opt/spokane.markets
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
-docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=100 init
+journalctl -u spokane-markets-autodeploy -n 100
 docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=100 web
 docker compose -f caddy/docker-compose.yml -f caddy/docker-compose.prod.yml logs --tail=80 caddy
 ```
@@ -332,34 +305,34 @@ The `cron` service runs:
 ```bash
 cd /opt/spokane.markets
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -a
-docker compose -f docker-compose.yml -f docker-compose.prod.yml logs init --tail=120
+journalctl -u spokane-markets-autodeploy -n 200
 docker compose -f docker-compose.yml -f docker-compose.prod.yml logs web --tail=200
 docker compose -f caddy/docker-compose.yml -f caddy/docker-compose.prod.yml logs caddy --tail=80
 ```
 
 Interpret quickly:
 
-- **`init` exited non-zero** — migrations failed; `web` never starts → fix DB / migration error, then `docker compose ... up -d` again.
+- **Migrations failed**: the timer keeps the old `web` serving and marks the build failed; `journalctl -u spokane-markets-autodeploy` shows the migration output. Fix the cause (for a failed Prisma migration, `prisma migrate resolve`), then push a new build or run `spokane-markets-autodeploy --force`.
 - **`web` restarting or exited** — read `logs web` for Node errors, OOM, or missing env (e.g. `DATABASE_URL`).
 - **`web` running but unhealthy** — often **Next bound only to the container hostname**, not `127.0.0.1`, because Docker sets `HOSTNAME`. The compose file sets `HOSTNAME=0.0.0.0` for `web` so `localhost:3000` works for healthchecks and Caddy. After fixing, `docker compose ... exec web wget -qO- http://127.0.0.1:3000/api/health/live` should return JSON.
 - **Caddy 502** — usually `web` not listening; confirm `web` is `Up` and port 3000 responds inside the container as above.
 
-**Fast restart (after fixing the underlying error):**
+**Redeploy or roll back (after fixing the underlying error):**
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
-docker compose -f caddy/docker-compose.yml -f caddy/docker-compose.prod.yml up -d --remove-orphans
+spokane-markets-autodeploy --force      # redeploy the newest build
+spokane-markets-autodeploy --rollback   # or go back to the previous healthy images
 ```
 
 | Issue | Check |
 |---|---|
 | 502/Bad gateway | `docker compose ... ps` and `docker compose ... logs web` |
-| Migrations fail | `docker compose ... logs init`, DB readiness (`pg_isready`) |
+| Migrations fail | `journalctl -u spokane-markets-autodeploy -n 200`, DB readiness (`pg_isready`) |
 | Upload 404 | volume mounts for `uploads_data` in `web` + `caddy` |
 | Upload EACCES | init container ownership/chmod step |
 | Auth redirects wrong | `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` mismatch |
-| SSH deploy fails | host/key mismatch (`SERVER_HOST` vs `SERVER_HOST_KEY`), key permissions, docker access |
-| GHCR pull denied | `GHCR_USERNAME`/`GHCR_TOKEN` permissions (`read:packages`) |
+| New build not deployed | `journalctl -u spokane-markets-autodeploy -n 50`: revision labels differ, build marked failed, or GHCR login expired |
+| GHCR pull denied | server `docker login ghcr.io` (section 3), PAT has `read:packages` |
 
 ### Failed to find Server Action
 

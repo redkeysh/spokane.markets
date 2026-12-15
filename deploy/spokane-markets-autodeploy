@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Pull-based deploy for Spokane Markets, run every 5 minutes by spokane-markets-autodeploy.timer.
+# Install: /usr/local/sbin/spokane-markets-autodeploy (see docs/DEPLOY.md, section 4).
+#
+# Pulls :latest (web) and :init (migrations, cron) from GHCR. When a new build is there it runs
+# the migrations while the old web keeps serving, then swaps web and cron, and puts the last
+# healthy images back if the new web is not healthy within HEALTH_TIMEOUT. Uses the compose
+# files in DEPLOY_PATH as they are and touches no other compose project.
+# A build is deployed only when both images carry the same org.opencontainers.image.revision
+# label, because CI pushes the web image minutes before the init image.
+#
+#   spokane-markets-autodeploy             deploy if a new build is available
+#   spokane-markets-autodeploy --force     also deploy a build that failed or was rolled back before,
+#                                          or recreate an unhealthy web on its current build
+#   spokane-markets-autodeploy --rollback  go back to the images that were live before the last deploy
+set -euo pipefail
+
+DEPLOY_PATH=/opt/spokane.markets
+REPO=ghcr.io/redkeysh/spokane.markets
+SOURCE_LABEL=org.opencontainers.image.source=https://github.com/redkeysh/spokane.markets
+WEB=spokanemarkets-web-1
+CRON=spokanemarkets-cron-1
+STATE_DIR=${STATE_DIRECTORY:-/var/lib/spokane-markets-autodeploy}
+FAILED_FILE=$STATE_DIR/failed-image        # web image whose deploy failed; skipped until --force
+ROLLED_BACK_FILE=$STATE_DIR/rolled-back-image  # web image left by --rollback; skipped until --force
+DEPLOYING_FILE=$STATE_DIR/deploying-image  # web image of a deploy that has started and not finished
+LIVE_FILE=$STATE_DIR/live-images           # "web init" image pair last seen serving healthily
+HEALTH_TIMEOUT=180
+MODE=${1:-}
+
+compose() { docker compose -f docker-compose.yml -f docker-compose.prod.yml "$@"; }
+container_image() { docker inspect -f '{{.Image}}' "$1" 2>/dev/null || true; }
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true; }
+revision() {
+  local rev
+  rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null || true)
+  [[ $rev == "<no value>" ]] && rev=
+  printf '%s' "$rev"
+}
+# "true healthy", "true starting", "true unhealthy", "true restarting", "false ..." or "" (no container).
+web_state() {
+  docker inspect -f '{{.State.Running}} {{if .State.Restarting}}restarting{{else if .State.Health}}{{.State.Health.Status}}{{end}}' "$WEB" 2>/dev/null || true
+}
+short() { local id=${1#sha256:}; printf '%s' "${id:0:12}"; }
+file_is() { [[ -f $1 && $(<"$1") == "$2" ]]; }
+
+# Points the local tags that compose starts containers from at the given images.
+set_tags() {
+  if [[ -n $1 ]]; then docker tag "$1" "$REPO:$3"; fi
+  if [[ -n $2 ]]; then docker tag "$2" "$REPO:$4"; fi
+}
+
+# Points :latest/:init at the images the containers run, so a manual `docker compose up -d`
+# never starts an image this script has not deployed.
+tags_follow_containers() {
+  local w c
+  w=$(container_image "$WEB")
+  c=$(container_image "$CRON")
+  set_tags "${w:-$pre_latest}" "${c:-$pre_init}" latest init
+}
+
+wait_healthy() {
+  local deadline=$((SECONDS + HEALTH_TIMEOUT)) status=missing
+  while ((SECONDS < deadline)); do
+    status=$(web_state)
+    [[ $status == "true healthy" ]] && return 0
+    sleep 5
+  done
+  echo "web is '$status' after ${HEALTH_TIMEOUT}s" >&2
+  return 1
+}
+
+swap_web_cron() { compose up -d --no-deps --force-recreate web cron; }
+
+case $MODE in
+  "" | --force | --rollback) ;;
+  *) echo "usage: $0 [--force | --rollback]" >&2; exit 2 ;;
+esac
+
+mkdir -p "$STATE_DIR"
+exec 9>"$STATE_DIR/lock"
+if [[ -z $MODE ]]; then
+  if ! flock -n 9; then
+    echo "another deploy is running, skipping"
+    exit 0
+  fi
+elif ! flock -w 900 9; then
+  echo "another deploy still holds the lock after 15 minutes" >&2
+  exit 1
+fi
+
+cd "$DEPLOY_PATH"
+
+running_web=$(container_image "$WEB")
+running_cron=$(container_image "$CRON")
+state=$(web_state)
+pre_latest=$(image_id "$REPO:latest")
+pre_init=$(image_id "$REPO:init")
+
+if [[ $state == "true healthy" && -n $running_cron ]]; then
+  printf '%s %s\n' "$running_web" "$running_cron" >"$LIVE_FILE"
+fi
+
+if [[ $MODE == --rollback ]]; then
+  prev_web=$(image_id "$REPO:rollback")
+  prev_init=$(image_id "$REPO:init-rollback")
+  if [[ -z $prev_web || -z $prev_init ]]; then
+    echo "no rollback images are tagged" >&2
+    exit 1
+  fi
+  if [[ $running_web == "$prev_web" && $state == "true healthy" ]]; then
+    echo "already running the rollback image $(short "$prev_web")"
+    exit 0
+  fi
+  # Stops the timer from redeploying the build being rolled back from.
+  if [[ -n $running_web && $running_web != "$prev_web" ]]; then
+    printf '%s\n' "$running_web" >"$ROLLED_BACK_FILE"
+  fi
+  rm -f "$DEPLOYING_FILE"
+  set_tags "$prev_web" "$prev_init" latest init
+  # No migrations on rollback: after a failed migration `prisma migrate deploy` fails for every image.
+  swap_web_cron
+  wait_healthy
+  echo "rolled back to web $(short "$prev_web") from $(short "$running_web")"
+  exit 0
+fi
+
+if [[ -z $running_web && $MODE != --force ]]; then
+  echo "there is no web container; run with --force to deploy" >&2
+  exit 1
+fi
+
+trap 'tags_follow_containers || true' EXIT
+
+if ! pull_out=$(compose pull --quiet web init 2>&1); then
+  printf '%s\n' "$pull_out" >&2
+  exit 1
+fi
+new_web=$(image_id "$REPO:latest")
+new_init=$(image_id "$REPO:init")
+pending=false
+if file_is "$DEPLOYING_FILE" "$new_web"; then pending=true; fi
+serving=false
+if [[ $state == "true healthy" || $state == "true starting" ]]; then serving=true; fi
+
+if [[ $new_web == "$running_web" && $new_init == "$running_cron" ]]; then
+  if [[ $state == "true healthy" ]]; then
+    rm -f "$DEPLOYING_FILE"
+    exit 0
+  fi
+  if [[ $state == "true starting" && $pending == false ]]; then
+    exit 0
+  fi
+  if [[ $MODE != --force && $pending == false ]]; then
+    echo "web $(short "$new_web") is '$state' and no deploy is pending; run with --force to recreate it, or --rollback" >&2
+    exit 1
+  fi
+  if [[ $pending == true ]]; then
+    echo "web $(short "$new_web") is '$state'; finishing its deploy"
+  else
+    echo "web $(short "$new_web") is '$state'; recreating it"
+  fi
+else
+  web_rev=$(revision "$REPO:latest")
+  init_rev=$(revision "$REPO:init")
+  skip=
+  if [[ -z $web_rev || $web_rev != "$init_rev" ]]; then
+    skip="web image is '${web_rev:0:7}', init image is '${init_rev:0:7}'; waiting for both images of one commit"
+  elif [[ $MODE != --force ]] && file_is "$ROLLED_BACK_FILE" "$new_web"; then
+    skip="${web_rev:0:7} was rolled back; waiting for a newer build"
+  elif [[ $MODE != --force ]] && file_is "$FAILED_FILE" "$new_web"; then
+    echo "${web_rev:0:7} (web $(short "$new_web")) failed to deploy before; push a newer build or run with --force" >&2
+    exit 1
+  fi
+  if [[ -n $skip ]]; then
+    if [[ $serving == false ]]; then
+      echo "$skip; web is '$state'" >&2
+      exit 1
+    fi
+    echo "$skip"
+    exit 0
+  fi
+  echo "deploying ${web_rev:0:7}: web $(short "$new_web") (was $(short "$running_web")), init $(short "$new_init") (was $(short "$running_cron"))"
+fi
+
+# The pair to restore if this deploy fails: the last one seen healthy, else the rollback pair.
+good_web= good_init=
+if [[ -f $LIVE_FILE ]]; then
+  read -r good_web good_init <"$LIVE_FILE" || true
+  if [[ -z $(image_id "$good_web") || -z $(image_id "$good_init") ]]; then good_web= good_init=; fi
+fi
+if [[ -z $good_web ]]; then
+  good_web=$(image_id "$REPO:rollback") good_init=$(image_id "$REPO:init-rollback")
+fi
+# Recreating the live build itself: a failure is left for a person to roll back.
+if [[ $good_web == "$new_web" ]]; then good_web= good_init=; fi
+
+old_rb=$(image_id "$REPO:rollback")
+old_irb=$(image_id "$REPO:init-rollback")
+printf '%s\n' "$new_web" >"$DEPLOYING_FILE"
+if [[ -n $good_web && -n $good_init ]]; then
+  set_tags "$good_web" "$good_init" rollback init-rollback
+fi
+
+failed() {
+  printf '%s\n' "$new_web" >"$FAILED_FILE"
+  rm -f "$DEPLOYING_FILE"
+  set_tags "$old_rb" "$old_irb" rollback init-rollback
+}
+
+# Migrations run while the old web keeps serving; a failure leaves web and cron untouched.
+set_tags "$new_web" "$new_init" latest init
+if ! compose run --rm -T --no-deps init; then
+  failed
+  echo "migrations of web $(short "$new_web") FAILED; web $(short "$running_web") keeps serving" >&2
+  exit 1
+fi
+
+if ! swap_web_cron || ! wait_healthy; then
+  failed
+  if [[ -n $good_web && -n $good_init ]]; then
+    echo "web $(short "$new_web") is not healthy; restoring web $(short "$good_web")" >&2
+    set_tags "$good_web" "$good_init" latest init
+    if swap_web_cron && wait_healthy; then
+      echo "restored web $(short "$good_web")" >&2
+    else
+      echo "restored web $(short "$good_web") is not healthy either" >&2
+    fi
+  else
+    echo "web $(short "$new_web") is not healthy and nothing older is restored automatically; run --rollback to go back" >&2
+  fi
+  exit 1
+fi
+
+printf '%s %s\n' "$new_web" "$new_init" >"$LIVE_FILE"
+rm -f "$FAILED_FILE" "$ROLLED_BACK_FILE" "$DEPLOYING_FILE"
+echo "deployed web $(short "$new_web"); healthy"
+
+# Superseded builds of this project are left dangling; the tagged rollback pair is kept.
+docker image prune -f --filter "label=$SOURCE_LABEL" >/dev/null || true

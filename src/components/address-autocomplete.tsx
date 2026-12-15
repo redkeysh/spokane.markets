@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { AddressAutofill } from "@mapbox/search-js-react";
+import { AddressAutofillLazy as AddressAutofill } from "@/components/address-autofill-lazy";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN;
 

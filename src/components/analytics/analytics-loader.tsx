@@ -7,6 +7,6 @@ const AnalyticsProvider = dynamic(
   { ssr: false }
 );
 
-export function AnalyticsLoader({ children }: { children: React.ReactNode }) {
-  return <AnalyticsProvider>{children}</AnalyticsProvider>;
+export function AnalyticsLoader() {
+  return <AnalyticsProvider />;
 }

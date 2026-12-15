@@ -13,7 +13,7 @@ import { identifyUmami, trackUmamiPageview } from "@/lib/umami";
 const GTM_ID = process.env.NEXT_PUBLIC_GTM_ID;
 const UMAMI_PAGEVIEW_DEBOUNCE_MS = 150;
 
-export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
+export function AnalyticsProvider() {
   const pathname = usePathname();
   const session = authClient.useSession();
 
@@ -74,5 +74,5 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [session.data]);
 
-  return <>{children}</>;
+  return null;
 }

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AddressAutofill } from "@mapbox/search-js-react";
+import { AddressAutofillLazy as AddressAutofill } from "@/components/address-autofill-lazy";
 import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { AdminButton } from "@/components/admin/kit/button";

@@ -147,28 +147,27 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
           Skip to main content
         </a>
         <Providers>
-          <AnalyticsLoader>
-            <ConditionalChrome
-              nav={
-                <Suspense fallback={<NavbarFallback />}>
-                  <Navbar />
-                </Suspense>
-              }
-              announcement={<SiteAnnouncementBar announcement={siteAnnouncement} />}
-              footer={
-                <Suspense fallback={<FooterFallback />}>
-                  <Footer />
-                </Suspense>
-              }
-            >
-              <div className="relative isolate">
-                <SiteBackgroundDecor />
-                <div id="main" className="relative z-[1] min-h-screen">
-                  {children}
-                </div>
+          <AnalyticsLoader />
+          <ConditionalChrome
+            nav={
+              <Suspense fallback={<NavbarFallback />}>
+                <Navbar />
+              </Suspense>
+            }
+            announcement={<SiteAnnouncementBar announcement={siteAnnouncement} />}
+            footer={
+              <Suspense fallback={<FooterFallback />}>
+                <Footer />
+              </Suspense>
+            }
+          >
+            <div className="relative isolate">
+              <SiteBackgroundDecor />
+              <div id="main" className="relative z-[1] min-h-screen">
+                {children}
               </div>
-            </ConditionalChrome>
-          </AnalyticsLoader>
+            </div>
+          </ConditionalChrome>
         </Providers>
       </body>
     </html>

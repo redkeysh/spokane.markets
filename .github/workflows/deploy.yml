@@ -54,22 +54,10 @@ jobs:
           GTM_ID: ${{ secrets.NEXT_PUBLIC_GTM_ID }}
           MAPBOX_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }}
           UMAMI_URL: ${{ secrets.NEXT_PUBLIC_UMAMI_SCRIPT_URL }}
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
-          SERVER_HOST_KEY: ${{ secrets.SERVER_HOST_KEY }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           missing=""
           [ -z "$SA_KEY" ] && missing="$missing NEXT_SERVER_ACTIONS_ENCRYPTION_KEY"
           [ -z "$APP_URL" ] && missing="$missing NEXT_PUBLIC_APP_URL"
-          [ -z "$SERVER_HOST" ] && missing="$missing SERVER_HOST"
-          [ -z "$SERVER_USER" ] && missing="$missing SERVER_USER"
-          [ -z "$SERVER_SSH_KEY" ] && missing="$missing SERVER_SSH_KEY"
-          [ -z "$SERVER_HOST_KEY" ] && missing="$missing SERVER_HOST_KEY"
-          [ -z "$GHCR_USERNAME" ] && missing="$missing GHCR_USERNAME"
-          [ -z "$GHCR_TOKEN" ] && missing="$missing GHCR_TOKEN"
           if [ -n "$missing" ]; then
             echo "::error::Required secrets not set:$missing"
             echo "Add them in Settings > Secrets and variables > Actions."
@@ -115,6 +103,9 @@ jobs:
             NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }}
           secrets: |
             "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}"
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ${{ env.IMAGE }}
             ghcr.io/${{ github.repository }}:latest
@@ -135,45 +126,9 @@ jobs:
             NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=${{ secrets.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN }}
           secrets: |
             "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}"
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ${{ env.IMAGE_INIT }}
             ghcr.io/${{ github.repository }}:init
-
-      - name: Start SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.SERVER_SSH_KEY }}
-
-      - name: Configure known_hosts
-        shell: bash
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "${{ secrets.SERVER_HOST_KEY }}" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
-      - name: Deploy on remote host
-        shell: bash
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          SERVER_PORT: ${{ secrets.SERVER_PORT }}
-          SERVER_DEPLOY_PATH: ${{ secrets.SERVER_DEPLOY_PATH }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-        run: |
-          deploy_path="${SERVER_DEPLOY_PATH:-/opt/spokane.markets}"
-          port="${SERVER_PORT:-22}"
-          ssh -p "$port" "$SERVER_USER@$SERVER_HOST" \
-            "GHCR_USERNAME='$GHCR_USERNAME' GHCR_TOKEN='$GHCR_TOKEN' DEPLOY_PATH='$deploy_path' bash -s" <<'EOF'
-          set -euo pipefail
-          cd "$DEPLOY_PATH"
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
-          # Caddy is intentionally NOT touched here — it lives in /opt/caddy as a
-          # standalone, host-owned compose project shared by every site (markets,
-          # beer, umami, etc.). Touching it from any single app's CI would couple
-          # unrelated services and has historically reverted the routing config.
-          docker image prune -f
-          EOF

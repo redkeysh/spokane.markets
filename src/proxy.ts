@@ -48,10 +48,7 @@ function getApiBase(request: NextRequest): string {
 /** One path segment under /events; the redirect table decides whether it is an old address. */
 const EVENT_DETAIL_PATH = /^\/events\/([^/]+)\/?$/;
 
-/**
- * An old event address answers with a real 308 here, before rendering: the root loading
- * boundary streams every page, so a redirect thrown during render would be sent as a 200.
- */
+/** An old event address answers with a 308 here, before the page renders. */
 async function redirectOldEventAddress(request: NextRequest): Promise<NextResponse | null> {
   const match = EVENT_DETAIL_PATH.exec(request.nextUrl.pathname);
   if (!match) return null;

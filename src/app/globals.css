@@ -332,20 +332,6 @@
   html:has(body [data-theme="admin"][data-mode="dark"]) {
     color-scheme: dark !important;
   }
-  /* Until the admin shell mounts, the color-scheme meta from the admin layout's viewport carries
-   * the mode. */
-  html:has(meta[name="color-scheme"][content="light"]):not(:has([data-theme="admin"])) body,
-  html:has(meta[name="color-scheme"][content="light dark"]):not(:has([data-theme="admin"])) body {
-    background-color: #F1EEF4;
-  }
-  html:has(meta[name="color-scheme"][content="dark"]):not(:has([data-theme="admin"])) body {
-    background-color: #1B1920;
-  }
-  @media (prefers-color-scheme: dark) {
-    html:has(meta[name="color-scheme"][content="light dark"]):not(:has([data-theme="admin"])) body {
-      background-color: #1B1920;
-    }
-  }
   /* Set with media queries: the compiled light-dark() fallback reads variables that the
    * !important color-scheme above pins to light. */
   body:has([data-theme="admin"]) {

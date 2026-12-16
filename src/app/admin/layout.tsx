@@ -26,11 +26,7 @@ export const metadata: Metadata = {
   },
 };
 
-/**
- * The root layout renders page content on the client, so before the admin shell mounts this
- * color-scheme meta is the only mode signal in the server HTML; globals.css paints the admin
- * ground from it.
- */
+/** Sets the color-scheme meta to the admin mode so browser UI and form controls follow it. */
 export async function generateViewport(): Promise<Viewport> {
   const { mode } = await getAdminPreferences();
   return { colorScheme: mode === "system" ? "light dark" : mode };

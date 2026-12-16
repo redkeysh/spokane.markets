@@ -38,7 +38,7 @@ const umamiDomains =
     : [umamiDomain, `www.${umamiDomain}`].filter((d, i, a) => a.indexOf(d) === i).join(","));
 const gtmId = process.env.NEXT_PUBLIC_GTM_ID;
 const umamiWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID;
-/** Default script.js (Umami v2). Override via NEXT_PUBLIC_UMAMI_SCRIPT_URL if using TRACKER_SCRIPT_NAME. */
+/** Umami tracker script. NEXT_PUBLIC_UMAMI_SCRIPT_URL overrides it, e.g. when Umami's TRACKER_SCRIPT_NAME renames it. */
 const umamiScriptUrl =
   process.env.NEXT_PUBLIC_UMAMI_SCRIPT_URL ||
   "https://analytics.spokane.markets/script.js";
@@ -105,11 +105,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           dangerouslySetInnerHTML={{ __html: toJsonLdScript(websiteJsonLd) }}
         />
         {umamiWebsiteId && (
+          // AnalyticsProvider sends every pageview. The tracker sends none of its own but still
+          // follows history changes, which keeps the referrer it attaches to those pageviews current.
           <script
             defer
             src={umamiScriptUrl}
             data-website-id={umamiWebsiteId}
             data-domains={umamiDomains}
+            data-auto-pageview="false"
           />
         )}
       </head>

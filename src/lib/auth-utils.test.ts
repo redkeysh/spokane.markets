@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { auth } from "@/lib/auth";
-import { requireAuth } from "./auth-utils";
+import { requireAdmin, requireAuth } from "./auth-utils";
 
 type MockSession = {
   user: {
@@ -81,5 +81,21 @@ describe("requireAuth", () => {
     vi.mocked(auth.api.getSession, { partial: true, deep: true }).mockResolvedValue(mockSession("SUSPENDED"));
     await expect(requireAuth()).rejects.toThrow("REDIRECT:/unauthorized");
     expect(redirectMock).toHaveBeenCalledWith("/unauthorized");
+  });
+});
+
+describe("requireAdmin", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("sends a signed-out visitor to sign in with /admin as the callback", async () => {
+    vi.mocked(auth.api.getSession, { partial: true, deep: true }).mockResolvedValue(null);
+    await expect(requireAdmin()).rejects.toThrow("REDIRECT:/auth/signin?callbackUrl=%2Fadmin");
+  });
+
+  it("redirects a signed-in non-admin to unauthorized", async () => {
+    vi.mocked(auth.api.getSession, { partial: true, deep: true }).mockResolvedValue(mockSession("ACTIVE"));
+    await expect(requireAdmin()).rejects.toThrow("REDIRECT:/unauthorized");
   });
 });

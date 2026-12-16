@@ -26,8 +26,8 @@ export async function requireAuth(callbackPath?: string) {
   return session;
 }
 
-export async function requireRole(role: string) {
-  const session = await requireAuth();
+export async function requireRole(role: string, callbackPath?: string) {
+  const session = await requireAuth(callbackPath);
   if (session.user.role !== role && session.user.role !== "ADMIN") {
     redirect("/unauthorized");
   }
@@ -35,7 +35,7 @@ export async function requireRole(role: string) {
 }
 
 export async function requireAdmin() {
-  return requireRole("ADMIN");
+  return requireRole("ADMIN", "/admin");
 }
 
 export async function requireAdminPermission(permission: AdminPermissionKey) {

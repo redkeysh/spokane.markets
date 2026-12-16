@@ -3,31 +3,53 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Resend } from "resend";
 import { sendWithUnsubscribeHeaders } from "../src/server/email/send-with-headers";
+import { getEventDateRange, scheduleDayDateFilter } from "../src/lib/date-ranges";
+import { formatDateOnlyUTC, formatEventTimeFromSchedule } from "../src/lib/utils";
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
 });
 const prisma = new PrismaClient({ adapter });
 
-type DigestEvent = { title: string; slug: string; startDate: Date; venue: { name: string; neighborhood: string | null } };
+type DigestEvent = {
+  title: string;
+  slug: string;
+  venue: { name: string; neighborhood: string | null };
+  scheduleDays: { date: Date; startTime: string; endTime: string; allDay: boolean }[];
+};
 
+/** Published events with a schedule day in this week's window (today and the next 6 days, Pacific), soonest first. */
 async function getEventsForDigest(
   now: Date,
-  nextWeek: Date,
   areaFilter: { venue?: { neighborhood: { in: string[] } } }
 ): Promise<DigestEvent[]> {
+  const dates = scheduleDayDateFilter(getEventDateRange("week", now), now);
   const events = await prisma.event.findMany({
     where: {
       status: "PUBLISHED",
-      startDate: { gte: now, lte: nextWeek },
+      deletedAt: null,
+      scheduleDays: { some: { date: dates } },
       ...areaFilter,
     },
-    orderBy: { startDate: "asc" },
-    include: {
+    select: {
+      title: true,
+      slug: true,
       venue: { select: { name: true, neighborhood: true } },
+      scheduleDays: {
+        where: { date: dates },
+        orderBy: { date: "asc" },
+        select: { date: true, startTime: true, endTime: true, allDay: true },
+      },
     },
   });
-  return events;
+  return events
+    .filter((event) => event.scheduleDays.length > 0)
+    .sort((a, b) => {
+      const aFirst = formatDateOnlyUTC(a.scheduleDays[0].date);
+      const bFirst = formatDateOnlyUTC(b.scheduleDays[0].date);
+      if (aFirst !== bFirst) return aFirst < bFirst ? -1 : 1;
+      return a.title.localeCompare(b.title);
+    });
 }
 
 async function main() {
@@ -41,7 +63,6 @@ async function main() {
   const resend = new Resend(apiKey);
 
   const now = new Date();
-  const nextWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
   const subscribers = await prisma.subscriber.findMany();
   console.log(`Found ${subscribers.length} subscriber(s)`);
@@ -70,7 +91,7 @@ async function main() {
         ? { venue: { neighborhood: { in: subscriber.areas } } }
         : {};
 
-    const events = await getEventsForDigest(now, nextWeek, areaFilter);
+    const events = await getEventsForDigest(now, areaFilter);
 
     if (events.length === 0) {
       console.log(`No events for ${subscriber.email} — skipping`);
@@ -79,13 +100,7 @@ async function main() {
 
     const eventsHtml = events
       .map((event) => {
-        const date = new Intl.DateTimeFormat("en-US", {
-          weekday: "short",
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        }).format(new Date(event.startDate));
+        const date = formatEventTimeFromSchedule(event.scheduleDays);
 
         const neighborhood = event.venue.neighborhood
           ? ` · ${event.venue.neighborhood}`

@@ -9,6 +9,7 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Resend } from "resend";
 import { sendWithUnsubscribeHeaders } from "../src/server/email/send-with-headers";
+import { getEventDateRange, scheduleDayDateFilter } from "../src/lib/date-ranges";
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -16,48 +17,6 @@ const adapter = new PrismaPg({
 const db = new PrismaClient({ adapter });
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
-function getDateRange(filter: string): { gte: Date; lt: Date } | null {
-  const now = new Date();
-
-  switch (filter) {
-    case "today": {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      return { gte: start, lt: end };
-    }
-    case "weekend": {
-      const day = now.getDay();
-      const start = new Date(now);
-      if (day === 0 || day === 6) {
-        start.setHours(0, 0, 0, 0);
-      } else {
-        start.setDate(now.getDate() + (6 - day));
-        start.setHours(0, 0, 0, 0);
-      }
-      const end = new Date(start);
-      end.setDate(start.getDate() + (start.getDay() === 6 ? 2 : 1));
-      end.setHours(23, 59, 59, 999);
-      return { gte: start, lt: end };
-    }
-    case "week": {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 7);
-      return { gte: start, lt: end };
-    }
-    case "month": {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      return { gte: start, lt: end };
-    }
-    default:
-      return null;
-  }
-}
 
 async function main() {
   const resendKey = process.env.RESEND_API_KEY;
@@ -89,7 +48,8 @@ async function main() {
     return;
   }
 
-  const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const now = new Date();
+  const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
   const filtersByUser = new Map<
     string,
@@ -125,15 +85,12 @@ async function main() {
     for (const filter of userFilters) {
       const where: Prisma.EventWhereInput = {
           status: "PUBLISHED",
+          deletedAt: null,
           createdAt: { gte: oneDayAgo },
+          scheduleDays: {
+            some: { date: scheduleDayDateFilter(getEventDateRange(filter.dateRange ?? "all", now), now) },
+          },
         };
-
-        if (filter.dateRange) {
-          const range = getDateRange(filter.dateRange);
-          if (range) {
-            where.startDate = { gte: range.gte, lt: range.lt };
-          }
-        }
 
         if (filter.neighborhoods.length > 0) {
           where.venue = { neighborhood: { in: filter.neighborhoods } };

@@ -22,7 +22,7 @@ import {
 import { ProfileForm } from "@/components/profile-form";
 import { DashboardHeaderCard } from "@/components/dashboard-header-card";
 import { evaluateAndGrantBadges } from "@/lib/badges";
-import { ACTION_PILL_CLASS, SITE_NAME } from "@/lib/constants";
+import { ACTION_PILL_CLASS } from "@/lib/constants";
 import { PendingVerificationModal } from "@/components/pending-verification-modal";
 import { VendorVerifiedBadge } from "@/components/vendor/vendor-verified-badge";
 import { organizerAnyMarketWhere } from "@/lib/market-membership";
@@ -31,7 +31,7 @@ import { getAccountSummary } from "@/lib/account-summary";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: `My Account — ${SITE_NAME}`,
+  title: "My Account",
   description: "Your account dashboard.",
 };
 

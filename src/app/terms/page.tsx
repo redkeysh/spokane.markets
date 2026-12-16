@@ -3,7 +3,7 @@ import Link from "next/link";
 import { SITE_NAME, LEGAL_ENTITY_WITH_DBA } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: `Terms of Service — ${SITE_NAME}`,
+  title: "Terms of Service",
   description: `Terms of Service for ${SITE_NAME}`,
 };
 

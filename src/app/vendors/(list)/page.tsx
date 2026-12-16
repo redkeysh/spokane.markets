@@ -3,7 +3,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { SITE_NAME } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { Pagination } from "@/components/pagination";
 import { Button } from "@/components/ui/button";
@@ -31,7 +30,7 @@ export const dynamic = "force-dynamic";
 const DEFAULT_LIMIT = 24;
 
 export const metadata: Metadata = {
-  title: `Vendors — ${SITE_NAME}`,
+  title: "Vendors",
   description:
     "Browse local vendors at Spokane markets and craft fairs. Find artisans, food vendors, and small businesses.",
 };

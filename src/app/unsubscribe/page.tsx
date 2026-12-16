@@ -2,7 +2,7 @@ import { UnsubscribeForm } from "./unsubscribe-form";
 import { SITE_NAME } from "@/lib/constants";
 
 export const metadata = {
-  title: `Unsubscribe — ${SITE_NAME}`,
+  title: "Unsubscribe",
   description: `Unsubscribe from ${SITE_NAME} emails`,
 };
 

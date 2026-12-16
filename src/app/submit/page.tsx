@@ -4,13 +4,12 @@ import { SubmissionForm } from "@/components/forms/submission-form";
 import { requireAuth } from "@/lib/auth-utils";
 import { getBannerImages } from "@/lib/banner-images";
 import { isBannerUnoptimized } from "@/lib/utils";
-import { SITE_NAME } from "@/lib/constants";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: `Submit an Event — ${SITE_NAME}`,
+  title: "Submit an Event",
   description:
     "Submit a market, craft fair, or community event for inclusion in the Spokane Markets calendar. We review submissions within a few business days.",
   robots: { index: false, follow: true },

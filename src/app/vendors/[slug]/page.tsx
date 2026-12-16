@@ -67,7 +67,7 @@ export async function generateMetadata({
     absUrl(baseUrl, vendor.heroImageUrl) ??
     absUrl(baseUrl, vendor.imageUrl);
   return {
-    title: `${vendor.businessName} | ${SITE_NAME}`,
+    title: vendor.businessName,
     description,
     alternates: { canonical: `${baseUrl}/vendors/${slug}` },
     openGraph: {

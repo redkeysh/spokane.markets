@@ -24,7 +24,6 @@ import { ReportButton } from "@/components/report-button";
 import { TrackMarketView } from "@/components/track-content-view";
 import type { Metadata } from "next";
 import type { VerificationStatus } from "@prisma/client";
-import { SITE_NAME } from "@/lib/constants";
 import { organizerOnboardingDisplayEnabled } from "@/lib/feature-flags";
 import { MediaFrame } from "@/components/media";
 import { CommunityBadgeChips } from "@/components/community-badge-chips";
@@ -58,7 +57,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         ? `${baseUrl}${market.imageUrl.startsWith("/") ? "" : "/"}${market.imageUrl}`
         : undefined;
   return {
-    title: `${market.name} — ${SITE_NAME}`,
+    title: market.name,
     description,
     alternates: { canonical: `${baseUrl}/markets/${slug}` },
     openGraph: {

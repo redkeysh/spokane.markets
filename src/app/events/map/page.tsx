@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { SITE_NAME } from "@/lib/constants";
 import Image from "next/image";
 import { db } from "@/lib/db";
 import { getBannerImages } from "@/lib/banner-images";
@@ -12,7 +11,7 @@ import { EventsMapLazy as EventsMap } from "@/components/event/events-map-lazy";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: `Events Map — ${SITE_NAME}`,
+  title: "Events Map",
   description: "Find markets and events near you on the map.",
 };
 

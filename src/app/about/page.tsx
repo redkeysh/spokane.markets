@@ -12,7 +12,7 @@ import { isBannerUnoptimized } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: `About & Contact — ${SITE_NAME}`,
+  title: "About & Contact",
   description:
     `Learn about ${SITE_NAME} and how to get in touch. We help connect vendors, organizers, and visitors with local markets and events.`,
 };

@@ -61,7 +61,7 @@ export async function generateMetadata({ params }: EventDetailPageProps): Promis
         ? `${baseUrl}${event.imageUrl.startsWith("/") ? "" : "/"}${event.imageUrl}`
         : undefined;
   return {
-    title: `${event.title} — ${(await import("@/lib/constants")).SITE_NAME}`,
+    title: event.title,
     description:
       event.description?.slice(0, 160) ??
       `${event.title} at ${event.venue.name}. Find details, directions, and more on ${SITE_NAME}.`,

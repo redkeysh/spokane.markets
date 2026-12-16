@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { db } from "@/lib/db";
-import { SITE_NAME } from "@/lib/constants";
 import { getBannerImages } from "@/lib/banner-images";
 import { isBannerUnoptimized } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,7 +22,7 @@ import { CommunityBadgeChips } from "@/components/community-badge-chips";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: `Markets — ${SITE_NAME}`,
+  title: "Markets",
   description:
     "Discover farmers markets, craft fairs, and community markets in the Spokane area. Find locations, schedules, and vendor information.",
 };

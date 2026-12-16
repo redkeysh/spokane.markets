@@ -14,7 +14,7 @@ const outfit = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: `Meet the founder — ${SITE_NAME}`,
+  title: "Meet the founder",
   description:
     "Meet Hunter, the founder of Spokane Markets — Navy veteran, engineer, and Spokane local building community discovery for markets, events, and small businesses.",
 };

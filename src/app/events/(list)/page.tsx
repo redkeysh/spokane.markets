@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { SITE_NAME } from "@/lib/constants";
 import Image from "next/image";
 import { db } from "@/lib/db";
 import { getBannerImages } from "@/lib/banner-images";
@@ -51,7 +50,7 @@ export async function generateMetadata({ searchParams }: EventsPageProps): Promi
   const shouldNoIndex = page > 1 || (hasFilters && activeFilterCount >= 3);
 
   return {
-    title: `Events — ${SITE_NAME}`,
+    title: "Events",
     description:
       "Browse upcoming markets, craft fairs, and community events in the Spokane area. Filter by date, neighborhood, and category.",
     ...(shouldNoIndex && { robots: { index: false, follow: true } }),
@@ -271,7 +270,7 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
             </Link>
             <TrackedLink
               href="/events/map"
-              eventName="map_opened"
+              eventName="map_view_click"
               eventParams={{
                 surface: "events_page",
                 query_present: hasQuery,

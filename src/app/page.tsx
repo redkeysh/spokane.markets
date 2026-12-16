@@ -15,7 +15,6 @@ import {
   isBannerUnoptimized,
 } from "@/lib/utils";
 import { SITE_NAME } from "@/lib/constants";
-import { HomeScrollDepth } from "@/components/analytics/home-scroll-depth";
 import { getVendorOfWeek } from "@/lib/vendor-of-week";
 import { getAttendanceCountsByEventIds } from "@/lib/attendance-counts";
 import { getVendorParticipationCountsByEventIds } from "@/lib/event-vendor-participation-count";
@@ -23,7 +22,7 @@ import { getVendorParticipationCountsByEventIds } from "@/lib/event-vendor-parti
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Find Local Farmers Markets & Events This Week",
+  title: { absolute: `Find Local Farmers Markets & Events This Week | ${SITE_NAME}` },
   description:
     "Discover farmers markets, craft fairs, and community events in Spokane. Browse this week's markets, plan ahead, and never miss a local event.",
 };
@@ -189,7 +188,6 @@ export default async function HomePage() {
 
   return (
     <>
-      <HomeScrollDepth />
       {/* Hero with community imagery */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0">

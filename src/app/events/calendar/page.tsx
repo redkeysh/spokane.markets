@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
-import { SITE_NAME } from "@/lib/constants";
 import Image from "next/image";
 import { db } from "@/lib/db";
 import { getBannerImages } from "@/lib/banner-images";
@@ -9,53 +8,63 @@ import { eventOccursInMonth, getEventDaysInMonth } from "@/lib/calendar-events";
 import { isBannerUnoptimized } from "@/lib/utils";
 import { EventTimeLabel } from "@/components/event/event-time-label";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  formatCalendarMonthLabel,
+  getCalendarHref,
+  getCalendarNavigation,
+  getCalendarRobots,
+  getMonthGrid,
+  getMonthQueryBounds,
+  getPacificToday,
+  parseCalendarMonth,
+  type CalendarSearchParam,
+} from "./calendar-month";
 
 export const dynamic = "force-dynamic";
 
+interface CalendarSearchParams {
+  year?: CalendarSearchParam;
+  month?: CalendarSearchParam;
+}
+
 interface CalendarMetadataProps {
-  searchParams: Promise<{ year?: string; month?: string }>;
+  searchParams: Promise<CalendarSearchParams>;
 }
 
 export async function generateMetadata({ searchParams }: CalendarMetadataProps): Promise<Metadata> {
   const params = await searchParams;
-  const now = new Date();
-  const year = parseInt(params.year ?? String(now.getFullYear()), 10) || now.getFullYear();
-  const month = Math.max(0, Math.min(11, parseInt(params.month ?? String(now.getMonth()), 10) || now.getMonth()));
-  const monthEnd = new Date(year, month + 1, 0, 23, 59, 59);
-  const isPastMonth = monthEnd < now;
+  const today = getPacificToday();
+  const robots = getCalendarRobots(parseCalendarMonth(params, today), today);
 
   return {
-    title: `Events Calendar — ${SITE_NAME}`,
+    title: "Events Calendar",
     description: "Browse upcoming markets and events by date.",
-    ...(isPastMonth && { robots: { index: false, follow: true } }),
+    ...(robots && { robots }),
   };
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function getMonthBounds(year: number, month: number) {
-  const start = new Date(year, month, 1);
-  const end = new Date(year, month + 1, 0, 23, 59, 59);
-  return { start, end };
-}
+const NAV_LINK_CLASS =
+  "flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border transition-colors hover:bg-muted";
 
 interface CalendarPageProps {
-  searchParams: Promise<{ year?: string; month?: string }>;
+  searchParams: Promise<CalendarSearchParams>;
 }
 
 export default async function CalendarPage({ searchParams }: CalendarPageProps) {
   const params = await searchParams;
-  const now = new Date();
-  const year = parseInt(params.year ?? String(now.getFullYear()), 10) || now.getFullYear();
-  const month = Math.max(0, Math.min(11, parseInt(params.month ?? String(now.getMonth()), 10) || now.getMonth()));
+  const today = getPacificToday();
+  const target = parseCalendarMonth(params, today);
+  const { year, month } = target;
 
-  const { start: monthStart, end: monthEnd } = getMonthBounds(year, month);
+  const { start: queryStart, end: queryEnd } = getMonthQueryBounds(target);
 
   const where: Prisma.EventWhereInput = {
     status: "PUBLISHED",
     deletedAt: null,
-    startDate: { lte: monthEnd },
-    endDate: { gte: monthStart },
+    startDate: { lte: queryEnd },
+    endDate: { gte: queryStart },
   };
 
   const events = await db.event.findMany({
@@ -73,14 +82,9 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
     }
   }
 
-  const firstDay = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const prevMonth = month === 0 ? 11 : month - 1;
-  const prevYear = month === 0 ? year - 1 : year;
-  const nextMonth = month === 11 ? 0 : month + 1;
-  const nextYear = month === 11 ? year + 1 : year;
-
-  const monthName = new Date(year, month).toLocaleString("en-US", { month: "long", year: "numeric" });
+  const { firstWeekday, daysInMonth } = getMonthGrid(target);
+  const { prev, next } = getCalendarNavigation(target, today);
+  const monthName = formatCalendarMonthLabel(target);
 
   const banners = await getBannerImages();
 
@@ -111,19 +115,21 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2">
-          <Link
-            href={`/events/calendar?year=${prevYear}&month=${prevMonth}`}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border transition-colors hover:bg-muted"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
+          {prev ? (
+            <Link href={getCalendarHref(prev)} aria-label="Previous month" className={NAV_LINK_CLASS}>
+              <ChevronLeft className="h-5 w-5" />
+            </Link>
+          ) : (
+            <span aria-hidden className="min-h-[44px] min-w-[44px]" />
+          )}
           <h2 className="text-xl font-semibold">{monthName}</h2>
-          <Link
-            href={`/events/calendar?year=${nextYear}&month=${nextMonth}`}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-border transition-colors hover:bg-muted"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </Link>
+          {next ? (
+            <Link href={getCalendarHref(next)} aria-label="Next month" className={NAV_LINK_CLASS}>
+              <ChevronRight className="h-5 w-5" />
+            </Link>
+          ) : (
+            <span aria-hidden className="min-h-[44px] min-w-[44px]" />
+          )}
         </div>
         <Link
           href="/events"
@@ -171,16 +177,13 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
             ))}
           </div>
           <div className="grid grid-cols-7">
-            {Array.from({ length: firstDay }, (_, i) => (
+            {Array.from({ length: firstWeekday }, (_, i) => (
               <div key={`empty-${i}`} className="min-h-[100px] border-b border-r border-border bg-muted/30 last:border-r-0" />
             ))}
             {Array.from({ length: daysInMonth }, (_, i) => {
               const day = i + 1;
               const dayEvents = eventsByDay.get(day) ?? [];
-              const isToday =
-                now.getFullYear() === year &&
-                now.getMonth() === month &&
-                now.getDate() === day;
+              const isToday = today.year === year && today.month === month && today.day === day;
               return (
                 <div
                   key={day}

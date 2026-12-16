@@ -11,10 +11,14 @@ import { getBannerImages } from "@/lib/banner-images";
 import {
   filterUpcomingScheduleDays,
   formatDateOnlyUTC,
-  getDateOnlyInTimezone,
   isBannerUnoptimized,
 } from "@/lib/utils";
 import { SITE_NAME } from "@/lib/constants";
+import {
+  getEventDateRange,
+  scheduleDayDateFilter,
+  scheduleDaysInRange,
+} from "@/lib/date-ranges";
 import { getVendorOfWeek } from "@/lib/vendor-of-week";
 import { getAttendanceCountsByEventIds } from "@/lib/attendance-counts";
 import { getVendorParticipationCountsByEventIds } from "@/lib/event-vendor-participation-count";
@@ -31,12 +35,6 @@ const PACIFIC_TZ = "America/Los_Angeles";
 const MAX_WEEK_EVENTS = 12;
 const MAX_PLAN_AHEAD_EVENTS = 6;
 
-function addDaysToDateOnly(dateOnly: string, days: number): string {
-  const d = new Date(`${dateOnly}T12:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return formatDateOnlyUTC(d);
-}
-
 function sortByFirstUpcomingDay<T extends { title: string; scheduleDays: Array<{ date: Date }> }>(
   items: T[]
 ): T[] {
@@ -51,11 +49,9 @@ function sortByFirstUpcomingDay<T extends { title: string; scheduleDays: Array<{
 
 export default async function HomePage() {
   const banners = await getBannerImages();
-  const today = getDateOnlyInTimezone(new Date(), PACIFIC_TZ);
-  const weekStartDate = today;
-  const weekEndExclusiveDate = addDaysToDateOnly(today, 7);
-  const planAheadStartDate = addDaysToDateOnly(today, 14);
-  const planAheadEndExclusiveDate = addDaysToDateOnly(today, 29);
+  const now = new Date();
+  const weekRange = getEventDateRange("week", now);
+  const planAheadRange = getEventDateRange("plan-ahead", now);
 
   const [promotionsRaw, weekCandidatesRaw, planAheadCandidatesRaw, vendorOfWeek] = await Promise.all([
     db.promotion.findMany({
@@ -83,7 +79,8 @@ export default async function HomePage() {
       where: {
         status: "PUBLISHED",
         deletedAt: null,
-        endDate: { gte: new Date() },
+        endDate: { gte: now },
+        scheduleDays: { some: { date: scheduleDayDateFilter(weekRange, now) } },
       },
       include: {
         venue: true,
@@ -92,14 +89,13 @@ export default async function HomePage() {
         _count: { select: { vendorEvents: true } },
         scheduleDays: { orderBy: { date: "asc" } },
       },
-      orderBy: { updatedAt: "desc" },
-      take: 96,
     }),
     db.event.findMany({
       where: {
         status: "PUBLISHED",
         deletedAt: null,
-        endDate: { gte: new Date() },
+        endDate: { gte: now },
+        scheduleDays: { some: { date: scheduleDayDateFilter(planAheadRange, now) } },
       },
       include: {
         venue: true,
@@ -108,8 +104,6 @@ export default async function HomePage() {
         _count: { select: { vendorEvents: true } },
         scheduleDays: { orderBy: { date: "asc" } },
       },
-      orderBy: { updatedAt: "desc" },
-      take: 96,
     }),
     getVendorOfWeek(),
   ]);
@@ -142,12 +136,7 @@ export default async function HomePage() {
   const weekEvents = sortByFirstUpcomingDay(
     weekCandidatesRaw
       .map((event) => {
-        const upcomingScheduleDays = filterUpcomingScheduleDays(event.scheduleDays, {
-          timeZone: PACIFIC_TZ,
-        }).filter((day) => {
-          const dayDate = formatDateOnlyUTC(day.date);
-          return dayDate >= weekStartDate && dayDate < weekEndExclusiveDate;
-        });
+        const upcomingScheduleDays = scheduleDaysInRange(event.scheduleDays, weekRange, now);
         if (!upcomingScheduleDays.length) return null;
         return {
           ...event,
@@ -160,12 +149,7 @@ export default async function HomePage() {
   const planAheadEvents = sortByFirstUpcomingDay(
     planAheadCandidatesRaw
       .map((event) => {
-        const upcomingScheduleDays = filterUpcomingScheduleDays(event.scheduleDays, {
-          timeZone: PACIFIC_TZ,
-        }).filter((day) => {
-          const dayDate = formatDateOnlyUTC(day.date);
-          return dayDate >= planAheadStartDate && dayDate < planAheadEndExclusiveDate;
-        });
+        const upcomingScheduleDays = scheduleDaysInRange(event.scheduleDays, planAheadRange, now);
         if (!upcomingScheduleDays.length) return null;
         return {
           ...event,

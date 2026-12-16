@@ -4,12 +4,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { db } from "@/lib/db";
 import { getBannerImages } from "@/lib/banner-images";
+import { formatDateOnlyUTC, isBannerUnoptimized } from "@/lib/utils";
 import {
-  filterUpcomingScheduleDays,
-  formatDateOnlyUTC,
-  getDateOnlyInTimezone,
-  isBannerUnoptimized,
-} from "@/lib/utils";
+  getEventDateRange,
+  scheduleDayDateFilter,
+  scheduleDaysInRange,
+} from "@/lib/date-ranges";
 import { TrackedLink } from "@/components/analytics/tracked-link";
 import { getSession } from "@/lib/auth-utils";
 import { EventCard } from "@/components/event/event-card";
@@ -57,64 +57,6 @@ export async function generateMetadata({ searchParams }: EventsPageProps): Promi
   };
 }
 
-const PACIFIC_TZ = "America/Los_Angeles";
-
-function addDaysToDateOnly(dateOnly: string, days: number): string {
-  const d = new Date(`${dateOnly}T12:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return formatDateOnlyUTC(d);
-}
-
-function getWeekdayIndexInTimezone(date: Date, timeZone: string): number {
-  const weekday = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    weekday: "short",
-  }).format(new Date(date));
-  const mapping: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-  };
-  return mapping[weekday] ?? 0;
-}
-
-function getDateRange(filter: string): { gteDate: string; ltDate: string } {
-  const now = new Date();
-  const today = getDateOnlyInTimezone(now, PACIFIC_TZ);
-
-  switch (filter) {
-    case "today":
-      return { gteDate: today, ltDate: addDaysToDateOnly(today, 1) };
-    case "weekend": {
-      const weekday = getWeekdayIndexInTimezone(now, PACIFIC_TZ);
-      const daysUntilSaturday = weekday === 0 ? 6 : 6 - weekday;
-      const saturday = addDaysToDateOnly(today, daysUntilSaturday);
-      return { gteDate: saturday, ltDate: addDaysToDateOnly(saturday, 2) };
-    }
-    case "week":
-      return { gteDate: today, ltDate: addDaysToDateOnly(today, 7) };
-    case "plan-ahead": {
-      const start = addDaysToDateOnly(today, 14);
-      return { gteDate: start, ltDate: addDaysToDateOnly(start, 1) };
-    }
-    case "month": {
-      const [y, m] = today.split("-").map((v) => Number(v));
-      const start = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-01`;
-      const nextYear = m === 12 ? y + 1 : y;
-      const nextMonth = m === 12 ? 1 : m + 1;
-      const end = `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01`;
-      return { gteDate: start, ltDate: end };
-    }
-    case "all":
-    default:
-      return { gteDate: today, ltDate: "2100-01-01" };
-  }
-}
-
 const DEFAULT_LIMIT = 24;
 
 export default async function EventsPage({ searchParams }: EventsPageProps) {
@@ -141,11 +83,13 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
     getNeighborhoodOptions(),
   ]);
 
-  const { gteDate, ltDate } = getDateRange(dateRange);
+  const now = new Date();
+  const range = getEventDateRange(dateRange, now);
 
   const where: Prisma.EventWhereInput = {
     status: "PUBLISHED",
     deletedAt: null,
+    scheduleDays: { some: { date: scheduleDayDateFilter(range, now) } },
   };
 
   if (neighborhood) {
@@ -180,12 +124,7 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
 
   const filteredEvents = eventsRaw
     .map((event) => {
-      const upcomingScheduleDays = filterUpcomingScheduleDays(event.scheduleDays, {
-        timeZone: PACIFIC_TZ,
-      }).filter((day) => {
-        const dayDate = formatDateOnlyUTC(day.date);
-        return dayDate >= gteDate && dayDate < ltDate;
-      });
+      const upcomingScheduleDays = scheduleDaysInRange(event.scheduleDays, range, now);
       return {
         ...event,
         scheduleDays: upcomingScheduleDays,

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import Image from "next/image";
 import { db } from "@/lib/db";
 import { getBannerImages } from "@/lib/banner-images";
-import { isBannerUnoptimized } from "@/lib/utils";
+import { formatDateOnlyUTC, isBannerUnoptimized } from "@/lib/utils";
+import { getEventDateRange, scheduleDayDateFilter } from "@/lib/date-ranges";
 import { TrackEventOnMount } from "@/components/analytics/track-event-on-mount";
 import { EventsMapLazy as EventsMap } from "@/components/event/events-map-lazy";
 
@@ -19,80 +19,46 @@ interface MapPageProps {
   searchParams: Promise<{ dateRange?: string }>;
 }
 
-function getDateRange(filter: string): { gte: Date; lt: Date } {
-  const now = new Date();
-  switch (filter) {
-    case "today": {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      return { gte: start, lt: end };
-    }
-    case "weekend": {
-      const day = now.getDay();
-      const start = new Date(now);
-      if (day === 0) start.setHours(0, 0, 0, 0);
-      else if (day === 6) start.setHours(0, 0, 0, 0);
-      else {
-        start.setDate(now.getDate() + (6 - day));
-        start.setHours(0, 0, 0, 0);
-      }
-      const end = new Date(start);
-      end.setDate(start.getDate() + (start.getDay() === 6 ? 2 : 1));
-      end.setHours(23, 59, 59, 999);
-      return { gte: start, lt: end };
-    }
-    case "week": {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 7);
-      return { gte: start, lt: end };
-    }
-    case "plan-ahead": {
-      const start = new Date(now);
-      start.setDate(now.getDate() + 14);
-      start.setHours(0, 0, 0, 0);
-      const lt = new Date(start);
-      lt.setDate(start.getDate() + 15);
-      return { gte: start, lt };
-    }
-    case "month": {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      return { gte: start, lt: end };
-    }
-    default: {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      return { gte: start, lt: new Date("2100-01-01") };
-    }
-  }
-}
+const MAX_MAP_EVENTS = 100;
 
 export default async function EventsMapPage({ searchParams }: MapPageProps) {
   const params = await searchParams;
   const dateRange = params.dateRange ?? "all";
-  const { gte, lt } = getDateRange(dateRange);
+  const now = new Date();
+  const scheduleDayDates = scheduleDayDateFilter(getEventDateRange(dateRange, now), now);
 
-  const where: Prisma.EventWhereInput = {
-    status: "PUBLISHED",
-    deletedAt: null,
-    startDate: { lte: lt },
-    endDate: { gte: gte },
-  };
-
-  const allEvents = await db.event.findMany({
-    where,
-    include: { venue: true },
-    orderBy: { startDate: "asc" },
-    take: 100,
+  const candidates = await db.event.findMany({
+    where: {
+      status: "PUBLISHED",
+      deletedAt: null,
+      scheduleDays: { some: { date: scheduleDayDates } },
+    },
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      startDate: true,
+      endDate: true,
+      venue: { select: { name: true, lat: true, lng: true } },
+      scheduleDays: {
+        where: { date: scheduleDayDates },
+        orderBy: { date: "asc" },
+        take: 1,
+        select: { date: true },
+      },
+    },
   });
 
-  const events = allEvents.filter(
-    (e) => e.venue.lat !== 0 || e.venue.lng !== 0
-  );
+  const events = candidates
+    .filter((e) => e.scheduleDays.length > 0 && (e.venue.lat !== 0 || e.venue.lng !== 0))
+    .sort((a, b) => {
+      const aFirst = formatDateOnlyUTC(a.scheduleDays[0].date);
+      const bFirst = formatDateOnlyUTC(b.scheduleDays[0].date);
+      if (aFirst !== bFirst) return aFirst < bFirst ? -1 : 1;
+      return a.title.localeCompare(b.title);
+    })
+    .slice(0, MAX_MAP_EVENTS)
+    .map(({ scheduleDays: _scheduleDays, ...event }) => event);
 
   const banners = await getBannerImages();
 

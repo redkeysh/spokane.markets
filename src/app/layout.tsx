@@ -107,12 +107,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {umamiWebsiteId && (
           // AnalyticsProvider sends every pageview. The tracker sends none of its own but still
           // follows history changes, which keeps the referrer it attaches to those pageviews current.
+          // Before every send the tracker calls window.umamiBeforeSend, registered by
+          // src/lib/umami.ts, which cancels or redacts the payload.
           <script
             defer
             src={umamiScriptUrl}
             data-website-id={umamiWebsiteId}
             data-domains={umamiDomains}
             data-auto-pageview="false"
+            data-before-send="umamiBeforeSend"
           />
         )}
       </head>

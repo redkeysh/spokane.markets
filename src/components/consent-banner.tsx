@@ -4,56 +4,41 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { updateAnalyticsConsent, trackEvent } from "@/lib/analytics";
-
-const STORAGE_KEY = "cookie_consent";
-
-type ConsentValue = "granted" | "denied" | null;
-
-function subscribeToConsent() {
-  return () => {};
-}
-
-function getClientConsentSnapshot(): ConsentValue {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored === "granted" || stored === "denied" ? stored : null;
-  } catch {
-    return null;
-  }
-}
+import {
+  denyAnalyticsConsent,
+  grantAnalyticsConsent,
+  readAnalyticsConsent,
+  setUmamiDisabled,
+  subscribeToAnalyticsConsent,
+} from "@/lib/analytics-consent";
+import { hasGlobalPrivacyControl } from "@/lib/umami";
 
 export function ConsentBanner() {
   const [dismissed, setDismissed] = useState(false);
   const storedConsent = useSyncExternalStore(
-    subscribeToConsent,
-    getClientConsentSnapshot,
+    subscribeToAnalyticsConsent,
+    readAnalyticsConsent,
     () => null
   );
 
+  // Runs on every page that mounts the banner, shown or not. For a visitor who has not
+  // answered, the Umami flag is left as it is unless Global Privacy Control is on.
   useEffect(() => {
     if (storedConsent === "granted") updateAnalyticsConsent(true);
     else if (storedConsent === "denied") updateAnalyticsConsent(false);
+
+    if (storedConsent === "denied" || hasGlobalPrivacyControl()) setUmamiDisabled(true);
+    else if (storedConsent === "granted") setUmamiDisabled(false);
   }, [storedConsent]);
 
   function handleAccept() {
+    grantAnalyticsConsent();
     trackEvent("consent_accept");
-    updateAnalyticsConsent(true);
-    try {
-      localStorage.setItem(STORAGE_KEY, "granted");
-    } catch {
-      /* ignore */
-    }
     setDismissed(true);
   }
 
   function handleDecline() {
-    trackEvent("consent_decline");
-    updateAnalyticsConsent(false);
-    try {
-      localStorage.setItem(STORAGE_KEY, "denied");
-    } catch {
-      /* ignore */
-    }
+    denyAnalyticsConsent();
     setDismissed(true);
   }
 

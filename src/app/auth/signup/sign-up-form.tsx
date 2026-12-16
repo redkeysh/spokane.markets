@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import {
+  forgetLoginMethod,
+  rememberLoginMethod,
   trackApiError,
   trackEvent,
   trackFormError,
@@ -114,6 +116,7 @@ export function SignUpForm({ magicLinkEnabled = false }: SignUpFormProps) {
 
     setSubmitted(true);
     trackMilestoneEvent("signup_success", { role: "USER" });
+    rememberLoginMethod("magic-link");
     router.push(
       `/auth/verify-request?callbackUrl=${encodeURIComponent(callbackUrl)}`
     );
@@ -156,6 +159,7 @@ export function SignUpForm({ magicLinkEnabled = false }: SignUpFormProps) {
     setSubmitted(true);
     trackMilestoneEvent("signup_success", { role: "USER" });
 
+    rememberLoginMethod("credentials");
     const signInResult = await authClient.signIn.email({
       email: data.email,
       password: data.password,
@@ -165,6 +169,7 @@ export function SignUpForm({ magicLinkEnabled = false }: SignUpFormProps) {
       router.push("/dashboard?pendingVerification=1");
       router.refresh();
     } else {
+      forgetLoginMethod();
       router.push(`/auth/signin?verified=0&callbackUrl=${encodeURIComponent(callbackUrl)}`);
       router.refresh();
     }

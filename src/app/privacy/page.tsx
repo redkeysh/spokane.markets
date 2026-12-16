@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AnalyticsPreference } from "@/components/analytics-preference";
 import { SITE_NAME, LEGAL_ENTITY_WITH_DBA } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: `Privacy Policy — ${SITE_NAME}`,
+  title: "Privacy Policy",
   description: `Privacy Policy for ${SITE_NAME}`,
 };
 
 const EFFECTIVE_DATE = "March 11, 2026";
-const LAST_UPDATED = "March 11, 2026";
+const LAST_UPDATED = "December 16, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -175,11 +176,19 @@ export default function PrivacyPage() {
           usage patterns, and support security and fraud prevention.
         </p>
         <p>
-          Our analytics are processed on infrastructure we own and control. We do not share
-          browsing or usage data with third-party advertising networks or data brokers.
+          Our analytics are processed on infrastructure we own and control, using Umami, a
+          privacy-focused analytics tool. Our analytics do not use cookies, do not assign you
+          an identifier, and are not linked to your account. We do not
+          share browsing or usage data with third-party advertising networks or data brokers.
           Analytics data is used solely to understand how visitors interact with the Service
           and to improve the experience.
         </p>
+        <p>
+          You can turn analytics off, or back on, at any time with the control below, or by
+          choosing Decline in the consent banner. Analytics is also turned off in browsers that
+          send a Global Privacy Control signal, as described in Section 9.
+        </p>
+        <AnalyticsPreference />
         <p>
           Some of these technologies are essential for the Service to function properly. Where
           required, we will seek consent before using non-essential cookies or similar
@@ -328,8 +337,9 @@ export default function PrivacyPage() {
         <h2 className="mt-6 text-xl font-semibold">9. Browser Privacy Signals</h2>
         <p>
           We honor the Global Privacy Control (GPC) signal. When your browser sends a GPC
-          signal, we treat it as a request to limit non-essential data collection for that
-          session. If you have questions about how GPC works or how we respond to it, contact
+          signal, we treat it as a request to limit non-essential data collection: our usage
+          analytics are turned off in that browser, the same as choosing Decline in the consent
+          banner. If you have questions about how GPC works or how we respond to it, contact
           us at the address below.
         </p>
 

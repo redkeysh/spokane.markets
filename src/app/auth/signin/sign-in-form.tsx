@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import {
+  forgetLoginMethod,
+  rememberLoginMethod,
   trackApiError,
   trackEvent,
   trackFormError,
@@ -64,12 +66,14 @@ export function SignInForm({
 
   async function onSubmitCredentials(data: SignInInput) {
     setError(null);
+    rememberLoginMethod("credentials");
     const result = await authClient.signIn.email({
       email: data.email,
       password: data.password,
     });
 
     if (result.error) {
+      forgetLoginMethod();
       trackApiError("auth", 401, { reason: "auth", method: "credentials" });
       trackEvent("login_failure", {
         method: "credentials",
@@ -79,7 +83,6 @@ export function SignInForm({
       return;
     }
 
-    trackEvent("login_success", { method: "credentials" });
     router.push(callbackUrl);
     router.refresh();
   }
@@ -87,6 +90,7 @@ export function SignInForm({
   async function onMagicLinkSubmit(data: z.infer<typeof magicLinkSchema>) {
     setError(null);
     trackEvent("login_magic_link_request", { method: "magic-link" });
+    rememberLoginMethod("magic-link");
     const result = await authClient.signIn.magicLink({
       email: data.email,
       callbackURL: `/auth/redirect?next=${encodeURIComponent(callbackUrl)}`,
@@ -94,6 +98,7 @@ export function SignInForm({
     });
 
     if (result.error) {
+      forgetLoginMethod();
       trackEvent("login_failure", {
         method: "magic-link",
         reason: "auth",
@@ -106,13 +111,15 @@ export function SignInForm({
   }
 
   function handleOAuthSignIn(provider: "google" | "facebook") {
-    if (typeof window !== "undefined") {
-      sessionStorage.setItem("login_method", "oauth");
-    }
-    authClient.signIn.social({
-      provider,
-      callbackURL: `/auth/redirect?next=${encodeURIComponent(callbackUrl)}`,
-    });
+    rememberLoginMethod("oauth");
+    void authClient.signIn
+      .social({
+        provider,
+        callbackURL: `/auth/redirect?next=${encodeURIComponent(callbackUrl)}`,
+      })
+      .then((result) => {
+        if (result.error) forgetLoginMethod();
+      });
   }
 
   return (

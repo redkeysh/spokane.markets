@@ -12,8 +12,13 @@ export type AnalyticsParams = Record<
 
 const ATTRIBUTION_STORAGE_KEY = "analytics_attribution";
 const LANDING_PATH_STORAGE_KEY = "analytics_landing_path";
+const LOGIN_METHOD_STORAGE_KEY = "login_method";
+const SIGNED_IN_USER_STORAGE_KEY = "analytics_signed_in_user";
 
-let analyticsContext: Record<string, AnalyticsValue> = {};
+export type LoginMethod = "credentials" | "magic-link" | "oauth";
+
+/** Replaced by setAnalyticsContext; until then events carry auth_state "unknown". */
+let analyticsContext: Record<string, AnalyticsValue> = { auth_state: "unknown" };
 
 declare global {
   interface Window {
@@ -187,6 +192,54 @@ export function trackEvent(
   if (process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID) {
     trackUmami(eventName, cleanParams);
   }
+}
+
+/**
+ * Stores the sign-in method in localStorage so the login_success event sent by
+ * trackSessionUser carries it. Call before the sign-in request or redirect.
+ */
+export function rememberLoginMethod(method: LoginMethod): void {
+  try {
+    localStorage.setItem(LOGIN_METHOD_STORAGE_KEY, method);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Removes the stored sign-in method. Call when a sign-in attempt fails. */
+export function forgetLoginMethod(): void {
+  try {
+    localStorage.removeItem(LOGIN_METHOD_STORAGE_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * Call with the user id of every resolved session, or null when it has no user.
+ * Sends login_success once each time the signed-in user in this browser changes, with the
+ * method stored by rememberLoginMethod or "unknown", then clears the stored method.
+ * The user id is kept in localStorage for this comparison and is not sent.
+ * Sends nothing when localStorage is unavailable.
+ */
+export function trackSessionUser(userId: string | null): void {
+  if (typeof window === "undefined") return;
+
+  let method: string;
+  try {
+    if (!userId) {
+      localStorage.removeItem(SIGNED_IN_USER_STORAGE_KEY);
+      return;
+    }
+    if (localStorage.getItem(SIGNED_IN_USER_STORAGE_KEY) === userId) return;
+    method = localStorage.getItem(LOGIN_METHOD_STORAGE_KEY) || "unknown";
+    localStorage.setItem(SIGNED_IN_USER_STORAGE_KEY, userId);
+    localStorage.removeItem(LOGIN_METHOD_STORAGE_KEY);
+  } catch {
+    return;
+  }
+
+  trackEvent("login_success", { method });
 }
 
 export function trackMilestoneEvent(

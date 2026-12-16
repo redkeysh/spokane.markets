@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { useEffect } from "react";
 import {
@@ -15,6 +15,7 @@ const UMAMI_PAGEVIEW_DEBOUNCE_MS = 150;
 
 export function AnalyticsProvider() {
   const pathname = usePathname();
+  const search = useSearchParams().toString();
   const session = authClient.useSession();
 
   useEffect(() => {
@@ -29,13 +30,15 @@ export function AnalyticsProvider() {
         page_title: document.title,
       });
     }
+  }, [pathname]);
 
+  // Umami records one pageview per URL change, query changes included.
+  useEffect(() => {
     const timer = setTimeout(() => {
-      const url = pathname + (typeof window !== "undefined" ? window.location.search : "");
-      trackUmamiPageview(url);
+      trackUmamiPageview(pathname + window.location.search);
     }, UMAMI_PAGEVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [pathname]);
+  }, [pathname, search]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

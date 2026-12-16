@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,17 +12,33 @@ interface VendorOnboardingChecklistProps {
   showOnFirstCreate?: boolean;
 }
 
+function subscribeToDismissal() {
+  return () => {};
+}
+
+function getClientDismissedSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** The server and the hydration pass treat the checklist as dismissed; the stored choice applies after hydration. */
+function getServerDismissedSnapshot(): boolean {
+  return true;
+}
+
 export function VendorOnboardingChecklist({
   showOnFirstCreate = false,
 }: VendorOnboardingChecklistProps) {
-  const [dismissed, setDismissed] = useState(() => {
-    if (typeof window === "undefined") {
-      return !showOnFirstCreate;
-    }
-    const hasDismissed = window.localStorage.getItem(STORAGE_KEY) === "1";
-    const visible = showOnFirstCreate || !hasDismissed;
-    return !visible;
-  });
+  const storedDismissed = useSyncExternalStore(
+    subscribeToDismissal,
+    getClientDismissedSnapshot,
+    getServerDismissedSnapshot
+  );
+  const [dismissedNow, setDismissedNow] = useState(false);
+  const dismissed = dismissedNow || (!showOnFirstCreate && storedDismissed);
 
   useEffect(() => {
     if (!dismissed) {
@@ -58,8 +74,12 @@ export function VendorOnboardingChecklist({
             size="sm"
             variant="ghost"
             onClick={() => {
-              window.localStorage.setItem(STORAGE_KEY, "1");
-              setDismissed(true);
+              try {
+                window.localStorage.setItem(STORAGE_KEY, "1");
+              } catch {
+                /* ignore */
+              }
+              setDismissedNow(true);
               trackEvent("vendor_onboarding_checklist_dismiss", {
                 surface: "vendor_dashboard",
               });

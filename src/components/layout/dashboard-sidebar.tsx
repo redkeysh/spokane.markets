@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SITE_NAME } from "@/lib/constants";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import type { DashboardNavSection } from "@/lib/dashboard-nav";
 import {
@@ -57,6 +57,37 @@ export type DashboardSidebarProps = {
   backLabel?: string;
 };
 
+const COLLAPSED_SECTIONS_KEY = "dashboard_sidebar_collapsed_sections_v1";
+
+function subscribeToCollapsedSections() {
+  return () => {};
+}
+
+function getClientCollapsedSnapshot(): string | null {
+  try {
+    return window.localStorage.getItem(COLLAPSED_SECTIONS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The server and the hydration pass render every section open; stored collapsed sections apply after hydration. */
+function getServerCollapsedSnapshot(): string | null {
+  return null;
+}
+
+function parseCollapsedSections(raw: string | null): Record<string, boolean> {
+  if (!raw) return {};
+  try {
+    const ids = JSON.parse(raw) as string[];
+    const next: Record<string, boolean> = {};
+    for (const id of ids) next[id] = true;
+    return next;
+  } catch {
+    return {};
+  }
+}
+
 export function DashboardSidebar({
   title,
   subtitle,
@@ -66,35 +97,26 @@ export function DashboardSidebar({
 }: DashboardSidebarProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const storageKey = "dashboard_sidebar_collapsed_sections_v1";
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
-    if (typeof window === "undefined") {
-      return {};
-    }
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (!raw) return {};
-      const ids = JSON.parse(raw) as string[];
-      const next: Record<string, boolean> = {};
-      for (const id of ids) next[id] = true;
-      return next;
-    } catch {
-      // Ignore bad storage state and fall back to defaults.
-      return {};
-    }
-  });
+  const storedCollapsed = useSyncExternalStore(
+    subscribeToCollapsedSections,
+    getClientCollapsedSnapshot,
+    getServerCollapsedSnapshot
+  );
+  const [toggledSections, setToggledSections] = useState<Record<string, boolean> | null>(null);
+  const collapsedSections = useMemo(
+    () => toggledSections ?? parseCollapsedSections(storedCollapsed),
+    [toggledSections, storedCollapsed]
+  );
 
   const toggleSection = (id: string) => {
-    setCollapsedSections((prev) => {
-      const next = { ...prev, [id]: !prev[id] };
-      const collapsedIds = Object.keys(next).filter((key) => next[key]);
-      try {
-        window.localStorage.setItem(storageKey, JSON.stringify(collapsedIds));
-      } catch {
-        // Ignore storage write failures.
-      }
-      return next;
-    });
+    const next = { ...collapsedSections, [id]: !collapsedSections[id] };
+    const collapsedIds = Object.keys(next).filter((key) => next[key]);
+    try {
+      window.localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(collapsedIds));
+    } catch {
+      // Ignore storage write failures.
+    }
+    setToggledSections(next);
   };
 
   const isActive = (href: string) => {

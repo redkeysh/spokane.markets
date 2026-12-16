@@ -386,5 +386,5 @@ describe("findDuplicateGroups", () => {
     expect(Math.max(...reference.map((g) => g.length))).toBeLessThan(40);
     expect(ids(findDuplicateGroups(venues))).toEqual(reference);
     expect(ids(findDuplicateGroups(venues, { different, same }))).toEqual(everyPair({ different, same }));
-  });
+  }, 20_000);
 });

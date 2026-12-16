@@ -14,7 +14,7 @@ import {
   organizerEventSchema,
   type OrganizerEventInput,
 } from "@/lib/validations";
-import { formatDateOnlyLocal, formatDateOnlyUTC, slugify } from "@/lib/utils";
+import { getDateOnlyInTimezone, slugify } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -59,19 +59,19 @@ function buildTimeOptions(): { value: string; label: string }[] {
 
 const TIME_OPTIONS = buildTimeOptions();
 
-function toScheduleDay(start: Date, end: Date): ScheduleDay {
-  const d = new Date(start);
-  const date = formatDateOnlyUTC(d);
-  const startMidnight = d.getHours() === 0 && d.getMinutes() === 0;
-  const endLate =
-    (end.getHours() === 23 && end.getMinutes() === 59) ||
-    (end.getHours() === 0 && end.getMinutes() === 0 && end > d);
-  const allDay = startMidnight && endLate;
+/** Builds a schedule day from "YYYY-MM-DDTHH:mm" Pacific wall-clock strings. */
+function toScheduleDay(start: string, end: string): ScheduleDay {
+  const date = start.slice(0, 10);
+  const startTime = start.slice(11, 16);
+  const endDate = end.slice(0, 10);
+  const endTime = end.slice(11, 16);
+  const endLate = endTime === "23:59" || (endTime === "00:00" && endDate > date);
+  const allDay = startTime === "00:00" && endLate;
   return {
     date,
     allDay,
-    startTime: allDay ? undefined : d.toTimeString().slice(0, 5),
-    endTime: allDay ? undefined : new Date(end).toTimeString().slice(0, 5),
+    startTime: allDay ? undefined : startTime,
+    endTime: allDay ? undefined : endTime,
   };
 }
 
@@ -94,12 +94,12 @@ export function OrganizerEventForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const today = formatDateOnlyLocal(new Date());
+  const today = getDateOnlyInTimezone(new Date());
   const defaultSchedule =
     initialData?.scheduleDays?.length
       ? initialData.scheduleDays
       : initialData?.startDate && initialData?.endDate
-        ? [toScheduleDay(new Date(initialData.startDate), new Date(initialData.endDate))]
+        ? [toScheduleDay(initialData.startDate, initialData.endDate)]
         : [
             {
               date: today,
@@ -372,7 +372,7 @@ export function OrganizerEventForm({
           variant="outline"
           onClick={() =>
             append({
-              date: formatDateOnlyLocal(new Date()),
+              date: getDateOnlyInTimezone(new Date()),
               allDay: true,
               startTime: DEFAULT_START_TIME,
               endTime: DEFAULT_END_TIME,

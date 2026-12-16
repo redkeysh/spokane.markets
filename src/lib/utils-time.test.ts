@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatDate,
   formatDateOnlyLocal,
   formatDateOnlyUTC,
+  formatDateRange,
+  isMultiDayEvent,
   formatTime12hr,
   parseDateOnlyToUTCNoon,
   parseDateTimeInTimezone,
@@ -59,5 +62,24 @@ describe("date-only helpers", () => {
   it("parses date-only values to stable UTC noon", () => {
     const d = parseDateOnlyToUTCNoon("2026-03-14");
     expect(d.toISOString()).toBe("2026-03-14T12:00:00.000Z");
+  });
+});
+
+describe("Pacific-time date helpers", () => {
+  it("treats an event ending in the Pacific evening as one day", () => {
+    const start = new Date("2026-06-06T16:00:00Z");
+    const end = new Date("2026-06-07T00:00:00Z");
+    expect(isMultiDayEvent(start, end)).toBe(false);
+    expect(formatDateRange(start, end)).toBe("Sat, Jun 6 · 9:00 AM – 5:00 PM");
+  });
+
+  it("treats an event spanning two Pacific days as multi-day", () => {
+    const start = new Date("2026-06-06T16:00:00Z");
+    const end = new Date("2026-06-08T00:00:00Z");
+    expect(isMultiDayEvent(start, end)).toBe(true);
+  });
+
+  it("formats dates in Pacific time", () => {
+    expect(formatDate(new Date("2026-10-02T01:30:00Z"))).toBe("Thu, Oct 1");
   });
 });

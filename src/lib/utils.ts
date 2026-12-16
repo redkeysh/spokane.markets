@@ -188,11 +188,13 @@ export function formatRelativeTime(date: Date): string {
   return formatDate(date);
 }
 
+/** Format date as "Wed, Dec 16" in Pacific time. */
 export function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
+    timeZone: PST,
   }).format(new Date(date));
 }
 
@@ -336,15 +338,9 @@ export function formatTime12hr(hhmm: string): string {
   return `${hour12}:${m.toString().padStart(2, "0")} ${period}`;
 }
 
-/** True if start and end are on different calendar days. */
+/** True if start and end are on different calendar days in Pacific time. */
 export function isMultiDayEvent(start: Date, end: Date): boolean {
-  const s = new Date(start);
-  const e = new Date(end);
-  return (
-    s.getFullYear() !== e.getFullYear() ||
-    s.getMonth() !== e.getMonth() ||
-    s.getDate() !== e.getDate()
-  );
+  return getDateOnlyInTimezone(start, PST) !== getDateOnlyInTimezone(end, PST);
 }
 
 export function formatDateRange(start: Date, end: Date): string {

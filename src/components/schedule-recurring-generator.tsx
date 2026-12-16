@@ -10,6 +10,7 @@ import {
   MAX_RECURRING_DAYS,
   type ScheduleDay,
 } from "@/lib/recurring-schedule";
+import { formatDateOnlyUTC, getDateOnlyInTimezone } from "@/lib/utils";
 
 const WEEKDAYS = [
   { value: 0, label: "Sun" },
@@ -42,19 +43,16 @@ function buildTimeOptions(): { value: string; label: string }[] {
 
 const TIME_OPTIONS = buildTimeOptions();
 
+/** Today in Pacific time, as YYYY-MM-DD. */
 function defaultStartDate(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
+  return getDateOnlyInTimezone(new Date());
 }
 
+/** Three months after today in Pacific time, as YYYY-MM-DD. */
 function defaultEndDate(): string {
-  const d = new Date();
-  d.setMonth(d.getMonth() + 3);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
+  const [year, month, day] = defaultStartDate().split("-").map(Number);
+  const d = new Date(Date.UTC(year, month - 1 + 3, day));
+  return formatDateOnlyUTC(d);
 }
 
 interface ScheduleRecurringGeneratorProps {

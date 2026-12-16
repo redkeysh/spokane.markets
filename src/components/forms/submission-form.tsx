@@ -33,7 +33,7 @@ import {
 import { AddressAutofillFields } from "@/components/address-autocomplete";
 import { VenueTypeahead } from "@/components/forms/venue-typeahead";
 import { useAbandonTracking } from "@/hooks/use-abandon-tracking";
-import { formatDateOnlyLocal } from "@/lib/utils";
+import { getDateOnlyInTimezone } from "@/lib/utils";
 import type { PublicVenue } from "@/lib/venues/suggest";
 import {
   DEFAULT_END_TIME,
@@ -65,7 +65,7 @@ export function SubmissionForm({
 
   const isAuthed = !!session?.user;
 
-  const today = formatDateOnlyLocal(new Date());
+  const today = getDateOnlyInTimezone(new Date());
   const defaultSchedule = [
     {
       date: today,
@@ -392,7 +392,7 @@ export function SubmissionForm({
               variant="outline"
               onClick={() =>
                 append({
-                  date: formatDateOnlyLocal(new Date()),
+                  date: getDateOnlyInTimezone(new Date()),
                   allDay: false,
                   startTime: DEFAULT_START_TIME,
                   endTime: DEFAULT_END_TIME,

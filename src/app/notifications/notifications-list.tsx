@@ -213,6 +213,7 @@ export function NotificationsList({ notifications }: NotificationsListProps) {
                     <time
                       dateTime={toDate(n.createdAt).toISOString()}
                       className="shrink-0 text-xs text-muted-foreground"
+                      suppressHydrationWarning
                     >
                       {formatRelativeTime(toDate(n.createdAt))}
                     </time>

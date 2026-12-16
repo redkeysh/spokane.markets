@@ -1,7 +1,12 @@
 import Link from "next/link";
 import type { Event, Venue, Tag, Feature } from "@prisma/client";
 import type { PromotionType } from "@prisma/client";
-import { isMultiDayEvent, formatTime12hr } from "@/lib/utils";
+import {
+  formatTime12hr,
+  getDateOnlyInTimezone,
+  isMultiDayEvent,
+  parseDateOnlyToUTCNoon,
+} from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Megaphone, Handshake, Star, UserCheck, Heart, Store } from "lucide-react";
@@ -80,12 +85,13 @@ export function FeaturedEventCard({
   const config = PROMOTION_CONFIG[promotionType];
   const Icon = config.icon;
   const scheduleDays = event.scheduleDays;
+  // Without schedule days, the Pacific calendar dates of the timestamps are shown through the UTC formatters.
   const start = scheduleDays?.length
     ? new Date(scheduleDays[0].date)
-    : new Date(event.startDate);
+    : parseDateOnlyToUTCNoon(getDateOnlyInTimezone(new Date(event.startDate)));
   const end = scheduleDays?.length
     ? new Date(scheduleDays[scheduleDays.length - 1].date)
-    : new Date(event.endDate);
+    : parseDateOnlyToUTCNoon(getDateOnlyInTimezone(new Date(event.endDate)));
   const multiDay = scheduleDays?.length
     ? scheduleDays.length > 1
     : isMultiDayEvent(new Date(event.startDate), new Date(event.endDate));
